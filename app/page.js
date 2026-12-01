@@ -10,6 +10,8 @@ import RoutePicker from "@/components/RoutePicker";
 import SearchMap from "@/components/SearchMap";
 import LateView from "@/components/LateView";
 import SwingsView from "@/components/SwingsView";
+import ShuttleView from "@/components/ShuttleView";
+import DetoursView from "@/components/DetoursView";
 import { BottomNav, LeftNav, TopNav, VIEW_LABELS } from "@/components/Nav";
 import { CloseIcon, PlusIcon, SaveIcon } from "@/components/Icons";
 import { useLadderTabs } from "@/lib/useLadderTabs";
@@ -17,7 +19,7 @@ import { useLadderTabs } from "@/lib/useLadderTabs";
 const NAV_KEY = "skate-lite:nav-collapsed";
 const PICKER_KEY = "skate-lite:picker-open"; // remembered on this device
 const POLL_MS = 10000;
-const VIEWS = ["ladders", "late", "swings", "map", "settings"];
+const VIEWS = ["ladders", "late", "swings", "shuttle", "map", "detours", "settings"];
 
 function NameInput({ initial, placeholder, onDone, onCancel, label }) {
   const [val, setVal] = useState(initial || "");
@@ -203,7 +205,8 @@ export default function Home() {
     for (const g of feed.ghosts) (m[g.route] ||= []).push(g);
     return m;
   }, [feed.ghosts]);
-  const openGhost = useCallback((g) => { setPanelOpen(false); setSchedTarget({ kind: "block", block: g.block, date: null }); }, []);
+  // Ghosts open in the vehicle panel (N/A), like Skate
+  const openGhost = useCallback((g) => { setSchedTarget(null); setSelVehicleId(g.id); setPanelOpen(true); loadRoute(g.route); }, [loadRoute]);
 
   // Late View needs stop names for whichever routes have late buses
   useEffect(() => {
@@ -211,7 +214,18 @@ export default function Home() {
     new Set(feed.vehicles.filter((v) => v.adherence > 900 && v.route).map((v) => v.route)).forEach(loadRoute);
   }, [view, feed.vehicles, loadRoute]);
 
-  const selVehicle = feed.vehicles.find((v) => v.id === selVehicleId) || null;
+  // Active detours (MBTA alerts): for the Detours view and the warning sign on ladder route pills
+  const [detours, setDetours] = useState({ list: null, error: "" });
+  useEffect(() => {
+    const load = () => fetch("/api/detours", { cache: "no-store" }).then((r) => r.json().then((d) => setDetours({ list: d.detours || [], error: r.ok ? "" : d.error || "Couldn't load detours" })))
+      .catch(() => setDetours((d) => ({ ...d, error: "Couldn't load detours" })));
+    load();
+    const i = setInterval(load, 2 * 60 * 1000);
+    return () => clearInterval(i);
+  }, []);
+  const detourRoutes = useMemo(() => new Set((detours.list || []).flatMap((d) => d.routes)), [detours.list]);
+
+  const selVehicle = feed.vehicles.find((v) => v.id === selVehicleId) || feed.ghosts.find((g) => g.id === selVehicleId) || null;
   const selRoute = selVehicle?.route ? routeData[selVehicle.route] : null;
 
   const openVehicle = useCallback((v) => {
@@ -236,7 +250,7 @@ export default function Home() {
 
   return (
     <div className="app">
-      <TopNav title={view === "ladders" ? (t.current?.title && t.current.title !== "Untitled" ? t.current.title : "Route Ladders") : VIEW_LABELS[view]} liveText={liveText} stale={stale} onRefresh={poll} me={me} onMe={setMe} onOpenRoster={() => { setPanelOpen(false); setSchedTarget(null); setRosterOpen(true); }} onOpenSettings={() => setView("settings")} swiftly={{ status: feed.sources.swiftly, detail: feed.sources.swiftlyDetail }} />
+      <TopNav title={view === "ladders" ? (t.current?.title && t.current.title !== "Untitled" ? t.current.title : "Route Ladders") : VIEW_LABELS[view]} liveText={liveText} stale={stale} onRefresh={poll} me={me} onMe={setMe} onOpenRoster={() => { setPanelOpen(false); setSchedTarget(null); setRosterOpen(true); }} onOpenSettings={() => setView("settings")} onOpenLate={() => setView("late")} swiftly={{ status: feed.sources.swiftly, detail: feed.sources.swiftlyDetail }} />
       <LeftNav view={view} onView={setView} collapsed={navCollapsed} onCollapse={collapseNav} />
 
       <main className="content">
@@ -290,6 +304,7 @@ export default function Home() {
                       selectedId={selVehicleId}
                       onSelect={openVehicle}
                       onRemove={() => t.toggleRoute(id)}
+                      detour={detourRoutes.has(id)}
                     />
                   ) : (
                     <section key={id} className="rl rl--loading">Loading {id}…</section>
@@ -306,9 +321,11 @@ export default function Home() {
           <SwingsView vehicles={feed.vehicles} now={now} routes={routes} selectedRoutes={selected} onSelect={openVehicle}
             onBlock={(block) => { setPanelOpen(false); setSchedTarget({ kind: "block", block, date: null }); }} />
         )}
+        {view === "shuttle" && <ShuttleView vehicles={feed.vehicles} selectedId={selVehicleId} onSelect={openVehicle} />}
+        {view === "detours" && <DetoursView detours={detours.list} error={detours.error} routes={routes} selectedRoutes={selected} />}
         {view === "settings" && <SettingsPage settings={settings} onChange={setSettings} />}
         {view === "map" && (
-          <SearchMap vehicles={feed.vehicles} routes={routes} routeData={routeData} selectedId={selVehicleId} onSelect={openVehicle}
+          <SearchMap vehicles={feed.vehicles} routes={routes} routeData={routeData} selectedId={selVehicleId} onSelect={openVehicle} now={now} loadRoute={loadRoute}
             onOpenSchedule={(t) => { setPanelOpen(false); setSchedTarget(t); }} />
         )}
       </main>

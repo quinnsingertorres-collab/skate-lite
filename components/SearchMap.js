@@ -1,11 +1,55 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { adherenceLabel, patternFor } from "@/lib/ladder";
+import { ADH_WORD, adherenceDetail, adherenceLabel, onTime, patternFor, variantLabel } from "@/lib/ladder";
+import { currentLocationText, directionsUrl, isShuttle } from "@/lib/vehicleInfo";
 import { SHAPE_STYLE_SELECTED, TILE_OPTS, TILE_URL, stopMarker, vehicleMarkerHtml } from "@/lib/mapStyle";
 import { VehicleBadge } from "@/components/VehicleGlyph";
-import { CloseIcon, LocateIcon, SearchIcon } from "@/components/Icons";
+import { ChevronLeft, CloseIcon, DirectionsIcon, LocateIcon, SearchIcon } from "@/components/Icons";
 
-export default function SearchMap({ vehicles, routes, routeData, selectedId, onSelect, onOpenSchedule }) {
+// The card Skate shows in the search panel for a picked bus
+function VehicleCard({ v, routes, routeData, now, onOpen }) {
+  const r = routes.find((x) => x.id === v.route);
+  const rd = v.route ? routeData[v.route] : null;
+  const dir = (rd || r)?.dirs?.[String(v.dir)];
+  const status = onTime(v.adherence);
+  const adh = adherenceDetail(v.adherence);
+  const age = v.ts ? Math.max(0, now - v.ts) : null;
+  const op = v.operatorInfo;
+  const title = r ? `${r.name}_${variantLabel(v)} ${v.headsign || dir?.dest || ""}`.trim() : isShuttle(v) ? "Shuttle" : "Not on a route";
+  return (
+    <div className="vc">
+      <div className="vc-top">
+        <span className="vc-adh">{adh ? <><i className={`dot ${status}`} /><b>{ADH_WORD[status]}</b> {adh}</> : <span className="muted">Adherence not available</span>}</span>
+        {age != null && <span className="vc-age">Updated {age < 60 ? `${age} sec` : `${Math.round(age / 60)} min`} ago</span>}
+      </div>
+      <div className="vc-head">
+        <VehicleBadge vehicle={v} size="large" />
+        <div className="vc-route">
+          {dir && <div className="vc-dir">{dir.name}</div>}
+          <button className="vc-link" onClick={() => onOpen(v)}>{title}</button>
+        </div>
+      </div>
+      <dl className="vc-box vc-props">
+        <dt>Run</dt><dd>{v.run ? <button className="vc-link" onClick={() => onOpen(v, "run")}>{v.run}</button> : <span className="muted">Not available</span>}</dd>
+        <dt>Vehicle</dt><dd>{v.label}</dd>
+        <dt>Operator</dt><dd>{op ? `${op.name ? `${op.name.toUpperCase()} ` : ""}#${op.operatorId}` : <span className="muted">Not available</span>}</dd>
+      </dl>
+      <div className="vc-box">
+        <div className="vc-loc-label">Current Location</div>
+        <div className="vc-loc">{currentLocationText(patternFor(rd, v), v)}</div>
+        {v.lat != null && <a className="pp-directions" href={directionsUrl(v)} target="_blank" rel="noreferrer"><DirectionsIcon size={16} /> Get directions to bus</a>}
+      </div>
+    </div>
+  );
+}
+
+export default function SearchMap({ vehicles, routes, routeData, selectedId, onSelect, onOpenSchedule, now, loadRoute }) {
+  // A bus picked from the results or the map shows as a card in the search panel (Back / New Search)
+  const [pickedId, setPickedId] = useState(null);
+  const picked = vehicles.find((v) => v.id === pickedId) || null;
+  const pick = (v) => { setPickedId(v.id); setPanelOpen(true); loadRoute?.(v.route); };
+  const pickRef = useRef(pick);
+  pickRef.current = pick;
   const el = useRef(null);
   const map = useRef(null);
   const Lref = useRef(null);
@@ -86,12 +130,12 @@ export default function SearchMap({ vehicles, routes, routeData, selectedId, onS
     for (const v of vehicles) {
       if (v.lat == null) continue;
       seen.add(v.id);
-      const sel = v.id === selectedId;
+      const sel = v.id === (pickedId || selectedId);
       const icon = L.divIcon({ className: "", html: vehicleMarkerHtml(v, { selected: sel, primary: sel }), iconSize: [26, 26], iconAnchor: [13, 13] });
       let m = markers.current.get(v.id);
       if (!m) {
         m = L.marker([v.lat, v.lon], { icon, keyboard: false, riseOnHover: true }).addTo(map.current);
-        m.on("click", () => onSelectRef.current(markers.current.get(v.id)._v));
+        m.on("click", () => pickRef.current(markers.current.get(v.id)._v));
         markers.current.set(v.id, m);
       } else {
         m.setLatLng([v.lat, v.lon]);
@@ -103,10 +147,10 @@ export default function SearchMap({ vehicles, routes, routeData, selectedId, onS
     for (const [id, m] of markers.current) {
       if (!seen.has(id)) { m.remove(); markers.current.delete(id); }
     }
-  }, [vehicles, selectedId, tick]);
+  }, [vehicles, selectedId, pickedId, tick]);
 
   // Show the selected bus's route and centre on it
-  const selected = vehicles.find((v) => v.id === selectedId);
+  const selected = picked || vehicles.find((v) => v.id === selectedId);
   const selRoute = selected?.route ? routeData[selected.route] : null;
   useEffect(() => {
     const L = Lref.current;
@@ -119,10 +163,10 @@ export default function SearchMap({ vehicles, routes, routeData, selectedId, onS
       if (st.lat == null) continue;
       stopMarker(L, st).addTo(shapeLayer.current);
     }
-  }, [selRoute, selected?.pattern, selected?.dir, selectedId, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selRoute, selected?.pattern, selected?.dir, selected?.id, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (selected && selected.lat != null && selected.lon != null && map.current) map.current.setView([selected.lat, selected.lon], Math.max(map.current.getZoom(), 15), { animate: true });
-  }, [selectedId, tick > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selected?.id, tick > 0]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const q = query.trim().toLowerCase();
   const results = useMemo(() => {
@@ -160,7 +204,16 @@ export default function SearchMap({ vehicles, routes, routeData, selectedId, onS
 
   return (
     <div className="search-map">
-      <div className={`search-panel${panelOpen ? "" : " is-collapsed"}`}>
+      <div className={`search-panel${panelOpen ? "" : " is-collapsed"}${picked ? " has-card" : ""}`}>
+        {picked ? (
+          <div className="vc-wrap">
+            <div className="vc-actions">
+              <button className="acct-btn vc-back" onClick={() => setPickedId(null)}><ChevronLeft size={18} /> Back</button>
+              <button className="acct-btn acct-btn--primary vc-new" onClick={() => { setPickedId(null); setQuery(""); }}><SearchIcon size={18} /> New Search</button>
+            </div>
+            <VehicleCard v={picked} routes={routes} routeData={routeData} now={now ?? Math.floor(Date.now() / 1000)} onOpen={(v) => onSelect(v)} />
+          </div>
+        ) : (<>
         <label className="search-box">
           <SearchIcon size={16} />
           <input
@@ -191,7 +244,7 @@ export default function SearchMap({ vehicles, routes, routeData, selectedId, onS
                 const adh = adherenceLabel(v.adherence);
                 return (
                   <li key={v.id}>
-                    <button className={`result-card${v.id === selectedId ? " is-selected" : ""}`} onClick={() => { remember(query); onSelect(v); }}>
+                    <button className={`result-card${v.id === selectedId ? " is-selected" : ""}`} onClick={() => { remember(query); pick(v); }}>
                       <VehicleBadge vehicle={v} />
                       <span className="result-main">
                         <span className="result-title">
@@ -248,6 +301,7 @@ export default function SearchMap({ vehicles, routes, routeData, selectedId, onS
           </div>
         )}
         {!q && <p className="search-tip">Search by bus number (e.g. 1920), block (e.g. C01-31), run, operator ID or route. Blocks and runs come up from the schedule even with no bus on them.</p>}
+        </>)}
       </div>
       <div className="search-map-area">
         <div className="search-map-canvas" ref={el} />

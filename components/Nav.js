@@ -1,12 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ChevronsLeft, ChevronsRight, ClockIcon, GearIcon, LadderIcon, MapIcon, MapSearchIcon, MenuIcon, RefreshIcon, SwingIcon } from "@/components/Icons";
+import { ChevronsLeft, ChevronsRight, ClockIcon, GearIcon, LadderIcon, MapIcon, MapSearchIcon, MenuIcon, RefreshIcon, SwingIcon, ShuttleIcon, DetourIcon } from "@/components/Icons";
 
 const VIEWS = [
   { id: "ladders", label: "Route Ladders", short: "Routes", Icon: LadderIcon, MobileIcon: LadderIcon },
-  { id: "late", label: "Late View", short: "Late", Icon: ClockIcon, MobileIcon: ClockIcon, sub: true },
+  { id: "late", label: "Late View", short: "Late", Icon: ClockIcon, MobileIcon: ClockIcon, sub: true, desktopOnly: true },
   { id: "swings", label: "Swings View", short: "Swings", Icon: SwingIcon, MobileIcon: SwingIcon, sub: true },
+  { id: "shuttle", label: "Shuttle Map", short: "Shuttle", Icon: ShuttleIcon, MobileIcon: ShuttleIcon },
   { id: "map", label: "Search Map", short: "Search", Icon: MapIcon, MobileIcon: MapSearchIcon },
+  { id: "detours", label: "Detours", short: "Detours", Icon: DetourIcon, MobileIcon: DetourIcon },
 ];
 
 async function signOut() {
@@ -33,7 +35,7 @@ function SwiftlyStatus({ swiftly }) {
 }
 
 // Account menu (hamburger on phones, avatar on desktop): account, live status, refresh, sign out
-function MobileMenu({ open, onClose, me, onMe, liveText, stale, swiftly, onRefresh, onOpenRoster, onOpenSettings }) {
+function MobileMenu({ open, onClose, me, onMe, liveText, stale, swiftly, onRefresh, onOpenRoster, onOpenSettings, onOpenLate }) {
   const ref = useRef(null);
   useEffect(() => {
     if (!open) return;
@@ -61,6 +63,7 @@ function MobileMenu({ open, onClose, me, onMe, liveText, stale, swiftly, onRefre
           <span className={`live${stale ? " is-stale" : ""}`}><i />{liveText}</span>
           <SwiftlyStatus swiftly={swiftly} />
         </div>
+        {onOpenLate && <button className="mm-item mm-item--phone" onClick={() => { onClose(); onOpenLate(); }}><ClockIcon size={18} /> Late View</button>}
         {onOpenSettings && <button className="mm-item" onClick={() => { onClose(); onOpenSettings(); }}><GearIcon size={18} /> Settings</button>}
         {me?.roster && <button className="mm-item" onClick={() => { onClose(); onOpenRoster?.(); }}>Operators &amp; schedules</button>}
         <button className="mm-item" onClick={() => { onRefresh(); onClose(); }}><RefreshIcon size={18} /> Refresh data</button>
@@ -70,7 +73,7 @@ function MobileMenu({ open, onClose, me, onMe, liveText, stale, swiftly, onRefre
   );
 }
 
-export function TopNav({ liveText, stale, onRefresh, swiftly, me, onMe, title, onOpenRoster, onOpenSettings }) {
+export function TopNav({ liveText, stale, onRefresh, swiftly, me, onMe, title, onOpenRoster, onOpenSettings, onOpenLate }) {
   const [menu, setMenu] = useState(false);
   return (
     <header className="top-nav">
@@ -101,7 +104,7 @@ export function TopNav({ liveText, stale, onRefresh, swiftly, me, onMe, title, o
       <button className={`top-mob-btn top-mob${stale ? " is-stale" : ""}`} onClick={onRefresh} aria-label="Refresh data">
         <RefreshIcon size={22} />
       </button>
-      <MobileMenu open={menu} onClose={() => setMenu(false)} me={me} onMe={onMe} onOpenRoster={onOpenRoster} onOpenSettings={onOpenSettings} liveText={liveText} stale={stale} swiftly={swiftly} onRefresh={onRefresh} />
+      <MobileMenu open={menu} onClose={() => setMenu(false)} me={me} onMe={onMe} onOpenRoster={onOpenRoster} onOpenSettings={onOpenSettings} onOpenLate={onOpenLate} liveText={liveText} stale={stale} swiftly={swiftly} onRefresh={onRefresh} />
     </header>
   );
 }
@@ -140,7 +143,7 @@ export function LeftNav({ view, onView, collapsed, onCollapse }) {
 export function BottomNav({ view, onView }) {
   return (
     <nav className="bottom-nav" aria-label="Main">
-      {VIEWS.map(({ id, short, MobileIcon }) => (
+      {VIEWS.filter((v) => !v.desktopOnly).map(({ id, short, MobileIcon }) => (
         <button key={id} className={`bottom-nav-link${view === id ? " is-active" : ""}`} onClick={() => onView(id)} aria-current={view === id ? "page" : undefined}>
           <span className="bn-icon"><MobileIcon size={24} strokeWidth={1.7} /></span>
           <span className="bn-label">{short}</span>

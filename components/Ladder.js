@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { atTripStart, ladderPosition, variantLabel } from "@/lib/ladder";
 import { displayLabel } from "@/lib/labels";
 import { VehicleGlyph, statusClass } from "@/components/VehicleGlyph";
-import { CloseIcon, KebabIcon, ReverseIcon, RidersIcon } from "@/components/Icons";
+import { CloseIcon, KebabIcon, ReverseIcon, RidersIcon, WarnIcon } from "@/components/Icons";
 
 // Geometry (px), modelled on Skate's ladder: rails either side of the centre,
 // buses just outside the rails, extra buses stacked outward in lanes.
@@ -59,7 +59,7 @@ function Menu({ reversed, showRiders, onReverse, onRiders, onRemove }) {
   );
 }
 
-export default function Ladder({ route, vehicles, ghosts = [], selectedId, onSelect, onRemove, onGhost }) {
+export default function Ladder({ route, vehicles, ghosts = [], selectedId, onSelect, onRemove, onGhost, detour = false }) {
   const [reversed, setReversed] = useState(false);
   const [showRiders, setShowRiders] = useState(false);
   const n = route.timepoints.length;
@@ -133,7 +133,7 @@ export default function Ladder({ route, vehicles, ghosts = [], selectedId, onSel
           onRiders={() => setShowRiders((s) => !s)}
           onRemove={onRemove}
         />
-        <span className="route-pill route-pill--large">{route.name}</span>
+        <span className="route-pill route-pill--large" title={detour ? "This route has an active detour" : undefined}>{detour && <WarnIcon size={20} className="rl-detour" />}{route.name}</span>
         <button className="rl-close" onClick={onRemove} aria-label={`Close route ${route.name}`}>
           <CloseIcon size={16} />
         </button>

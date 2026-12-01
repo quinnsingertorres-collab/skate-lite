@@ -1,37 +1,12 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { OCCUPANCY, STATUS, adherenceLabel, onTime, patternFor, stopName, variantLabel } from "@/lib/ladder";
+import { ADH_WORD, OCCUPANCY, adherenceDetail, onTime, patternFor, stopName, variantLabel } from "@/lib/ladder";
+import { currentLocationText, directionsUrl, isShuttle } from "@/lib/vehicleInfo";
 import { SHAPE_STYLE, TILE_OPTS, TILE_URL, stopMarker, vehicleMarkerHtml } from "@/lib/mapStyle";
 import { VehicleBadge } from "@/components/VehicleGlyph";
 import { CloseIcon, DirectionsIcon, LocateIcon } from "@/components/Icons";
 import { BlockSchedule, UpcomingStops, useVehicleSchedule } from "@/components/Minischedule";
 import { RunBuilder, RunSchedule } from "@/components/RunView";
-
-function distM(aLat, aLon, bLat, bLon) {
-  const k = Math.PI / 180;
-  const x = (bLon - aLon) * k * Math.cos(((aLat + bLat) / 2) * k);
-  const y = (bLat - aLat) * k;
-  return Math.sqrt(x * x + y * y) * 6371000;
-}
-
-// Nearest stop on the bus's route, for "Current location"
-function nearestStop(pattern, v) {
-  let best = null, bestD = Infinity;
-  if (v.lat == null || v.lon == null) return null;
-  for (const s of pattern?.stops || []) {
-    if (s.lat == null) continue;
-    const d = distM(v.lat, v.lon, s.lat, s.lon);
-    if (d < bestD) { bestD = d; best = s; }
-  }
-  return best ? { name: best.name, d: bestD } : null;
-}
-
-function directionsUrl(v) {
-  const apple = typeof navigator !== "undefined" && /iPhone|iPad|Macintosh/.test(navigator.userAgent);
-  return apple
-    ? `https://maps.apple.com/?daddr=${v.lat},${v.lon}&dirflg=d`
-    : `https://www.google.com/maps/dir/?api=1&destination=${v.lat},${v.lon}`;
-}
 
 // Crowding level 1-3 from the MBTA occupancy status
 const CROWD = {
@@ -146,21 +121,24 @@ export default function VehiclePanel({ vehicle, route, now, onClose, onOpenMap, 
   const dir = route?.dirs?.[String(vehicle.dir)];
   const next = vehicle.nextStopName || stopName(route, vehicle.stop) || vehicle.stop || "Not available";
   const age = vehicle.ts ? Math.max(0, now - vehicle.ts) : null;
-  const adh = adherenceLabel(vehicle.adherence);
+  const adh = adherenceDetail(vehicle.adherence);
   const status = onTime(vehicle.adherence);
-  const headsign = vehicle.headsign || dir?.dest || (vehicle.route ? "" : "Not on a route");
+  const ghost = !!vehicle.ghost;
+  const headsign = vehicle.headsign || dir?.dest || (vehicle.route ? "" : isShuttle(vehicle) ? "Shuttle" : "Not on a route");
   const pattern = patternFor(route, vehicle);
   const [tab, setTab] = useState("status");
   const [building, setBuilding] = useState(false);
-  const operatorRow = (
-    <dl className="pp-props pp-props--op">
-      <dt>Operator</dt>
-      <dd><OperatorEditor vehicle={vehicle} onChanged={onChanged} /></dd>
+  // Run / Vehicle / Operator, at the top of the Status tab as in Skate
+  const infoBlock = (
+    <dl className="pp-info">
+      <dt>Run</dt><dd>{vehicle.run || vehicle.runDef?.run || <span className="muted">Not available</span>}</dd>
+      {!ghost && <><dt>Vehicle</dt><dd>{vehicle.label}</dd></>}
+      {!ghost && <><dt>Operator</dt><dd><OperatorEditor vehicle={vehicle} onChanged={onChanged} /></dd></>}
+      {ghost && vehicle.operatorInfo && <><dt>Operator</dt><dd>{vehicle.operatorInfo.name ? `${vehicle.operatorInfo.name.toUpperCase()} ` : ""}#{vehicle.operatorInfo.operatorId}</dd></>}
     </dl>
   );
   useEffect(() => { setBuilding(false); }, [vehicle.id]);
   const schedule = useVehicleSchedule(vehicle.trip);
-  const near = nearestStop(pattern, vehicle);
   const crowd = CROWD[vehicle.occupancy];
   const hasPos = vehicle.lat != null && vehicle.lon != null;
 
@@ -181,8 +159,7 @@ export default function VehiclePanel({ vehicle, route, now, onClose, onOpenMap, 
         <div className="pp-summary">
           {dir && <div className="pp-direction">{dir.name}</div>}
           <div className="pp-route">
-            {(route || vehicle.route) && <span className="pp-route-variant">{`${route?.name || vehicle.route}_${variantLabel(vehicle)}`}</span>}
-            <span>{headsign}</span>
+            {(route || vehicle.route) ? <><span className="pp-route-variant">{`${route?.name || vehicle.route}_${variantLabel(vehicle)}`}</span> <span>{headsign}</span></> : <span>{headsign}</span>}
           </div>
           {pattern && pattern.typ > 1 && (
             <div className="pp-pattern" title={pattern.name}>{pattern.desc || "Route variation"} · {pattern.name}</div>
@@ -192,14 +169,14 @@ export default function VehiclePanel({ vehicle, route, now, onClose, onOpenMap, 
               {adh ? (
                 <>
                   <i className={`dot ${status}`} />
-                  <span className={`pp-adh-word ${status}`}>{status === "ontime" ? "On time" : status === "early" ? "Early" : "Late"}</span>
-                  {adh !== "On time" && <span className="pp-adherence-detail">{adh}</span>}
+                  <span className={`pp-adh-word ${status}`}>{ADH_WORD[status]}</span>
+                  <span className="pp-adherence-detail">{adh}</span>
                 </>
-              ) : (
+              ) : ghost ? null : (
                 <span className="muted">Adherence not available</span>
               )}
             </div>
-            {age != null && <div className="pp-age">{age < 60 ? `${age}s ago` : `${Math.round(age / 60)}m ago`}</div>}
+            {age != null && !ghost && <div className="pp-age">{age < 60 ? `${age}s ago` : `${Math.round(age / 60)}m ago`}</div>}
           </div>
         </div>
       </div>
@@ -227,23 +204,21 @@ export default function VehiclePanel({ vehicle, route, now, onClose, onOpenMap, 
           ) : (
             <>
               {!schedule ? (
-                <>{operatorRow}<p className="ms-empty pp-section">Loading run…</p></>
+                <p className="ms-empty pp-section">Loading run…</p>
               ) : schedule.run ? (
                 <>
-                  <RunSchedule data={schedule} vehicle={vehicle} upFor={(d) => d === 0}>
-                    {operatorRow}
-                  </RunSchedule>
+                  <RunSchedule data={schedule} vehicle={vehicle} upFor={(d) => d === 0} />
                   <div className="pp-section rb-open"><button className="acct-btn" onClick={() => setBuilding(true)}>Edit run {schedule.run.run}</button></div>
                 </>
               ) : (
-                <>{operatorRow}<div className="pp-section run-none">
-                  <div className="pp-label">Run</div>
-                  <p>No run has been built for this bus&apos;s trips yet.</p>
+                <>{vehicle.run && <div className="bs-id"><span>Run</span><b>{vehicle.run}</b></div>}<div className="pp-section run-none">
+                  {!vehicle.run && <div className="pp-label">Run</div>}
+                  <p>{vehicle.run ? "This run's schedule isn't in the public data. Build it from the block's trips to see it here." : "No run has been built for this bus's trips yet."}</p>
                   {vehicle.trip && schedule.block && <button className="acct-btn acct-btn--primary" onClick={() => setBuilding(true)}>Build a run</button>}
                 </div></>
               )}
               <dl className="pp-props">
-                <dt>Vehicle</dt><dd>{vehicle.label}</dd>
+                {!ghost && <><dt>Vehicle</dt><dd>{vehicle.label}</dd></>}
                 <dt>Block</dt><dd>{vehicle.block || <span className="muted">Not available</span>}</dd>
                 <dt>Trip</dt><dd>{vehicle.trip || "—"}{vehicle.revenue === false ? " (non-revenue)" : ""}</dd>
                 <dt>Route pattern</dt><dd>{pattern?.name || <span className="muted">Not available</span>}</dd>
@@ -253,8 +228,24 @@ export default function VehiclePanel({ vehicle, route, now, onClose, onOpenMap, 
         </div>
       )}
 
-      {tab === "status" && (
+      {tab === "status" && ghost && (
         <div className="pp-body">
+          <div className="pp-ghost-card">
+            <div className="pp-ghost-head"><b>Ghost bus</b><span className="pp-ghost-tag">No bus</span></div>
+            <p>This block should be in service by the public schedule, but no bus is reporting on it. It could be a dropped trip, or a bus whose tracker is off.</p>
+          </div>
+          {infoBlock}
+          <dl className="pp-props">
+            <dt>Block</dt><dd>{vehicle.block}</dd>
+            <dt>First trip out</dt><dd>{fmtClock(vehicle.scheduledLogon)}</dd>
+            <dt>Status</dt><dd>{vehicle.status === "laying_over" ? `Laying over, next trip ${fmtClock(vehicle.tripStart)}` : "On its trip"}</dd>
+          </dl>
+        </div>
+      )}
+
+      {tab === "status" && !ghost && (
+        <div className="pp-body">
+          {infoBlock}
           <div className="pp-section pp-section--row">
             <div>
               <div className="pp-label">Riders onboard</div>
@@ -268,22 +259,18 @@ export default function VehiclePanel({ vehicle, route, now, onClose, onOpenMap, 
 
           <div className="pp-section">
             <div className="pp-label">Current location</div>
-            <div className="pp-text">{near ? (near.d < 40 ? `At ${near.name}` : `Near ${near.name}`) : hasPos ? `${vehicle.lat.toFixed(4)}, ${vehicle.lon.toFixed(4)}` : "Not available"}</div>
+            <div className="pp-text">{currentLocationText(pattern, vehicle)}</div>
             {hasPos && (
             <div className="pp-loc-actions">
               <a className="pp-directions" href={directionsUrl(vehicle)} target="_blank" rel="noreferrer">
                 <DirectionsIcon size={16} /> Get directions to bus
-              </a>
-              <a className="pp-streetview" target="_blank" rel="noreferrer"
-                href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${vehicle.lat},${vehicle.lon}${vehicle.bearing != null ? `&heading=${Math.round(vehicle.bearing)}` : ""}`}>
-                Street View
               </a>
             </div>
           )}
           </div>
 
           <div className="pp-section">
-            <div className="pp-label">{vehicle.status === "STOPPED_AT" ? STATUS.STOPPED_AT : "Next stop"}</div>
+            <div className="pp-label">Next stop</div>
             <div className="pp-text">{next}</div>
           </div>
 
