@@ -59,6 +59,7 @@ Environment variables (see `.env.example`):
 
 - `SWIFTLY_API_KEY` (optional) turns on early/late, run and block. Add it in Vercel under Settings → Environment Variables for Production and Preview, then redeploy.
 - `SWIFTLY_AGENCY` (default `mbta-bus`, the agency key Swiftly support gave for MBTA buses) or `SWIFTLY_VEHICLES_URL` sets which Swiftly feed to read.
+- `DEPLOY_HOOK_URL` and `CRON_SECRET` keep the MBTA schedule current. The schedule is built into each deploy; a daily check (`/api/cron/schedule`, set up in `vercel.json`) redeploys through the Deploy Hook when the MBTA publishes a new schedule. Without them, redeploy by hand after a new MBTA schedule comes out (past the end of the built-in calendar, each day borrows the same weekday from its last week, and the app shows a banner).
 - `GTFS_URL` and `VEHICLES_URL` point at other MBTA feeds.
 
 If the header shows `Swiftly 401`, `403` or `404`, open `/api/swiftly-check` on your site. It tries several Swiftly requests with your key and lists each one's status code and Swiftly's message (the key itself is never shown). On a 403 the app automatically retries without Skate's `unassigned`/`verbose` options.

@@ -3,7 +3,7 @@
 // stays on the server (SWIFTLY_API_KEY). Feeds are always fetched fresh (shared for a few
 // seconds per server) so buses are shown where they are now.
 const MBTA_FEED = process.env.VEHICLES_URL || "https://cdn.mbta.com/realtime/VehiclePositions_enhanced.json";
-import { scheduleInfo } from "@/lib/adherence";
+import { lastIndexedDate, load, scheduleInfo, scheduleStale, todayServiceDate } from "@/lib/adherence";
 import { lookupTrips } from "@/lib/mbtaTrips";
 import { pieces, runDefs, runFor, todaysOperators, tripStartSecs } from "@/lib/runs";
 import { ghostsNow, isLastTripOfBlock } from "@/lib/ghosts";
@@ -186,6 +186,8 @@ export async function GET(req) {
   return Response.json(
     {
       fetched: Math.floor(Date.now() / 1000),
+      // The MBTA schedule this deploy was built with; "stale" once today is past its calendar
+      schedule: (() => { const idx = load(); return idx ? { season: idx.rating || "", ends: lastIndexedDate(idx), stale: scheduleStale(idx, todayServiceDate(Math.floor(Date.now() / 1000))) } : null; })(),
       sources: {
         mbta: mbta.status === "fulfilled" ? "ok" : "error",
         swiftly: sw.status,

@@ -182,7 +182,7 @@ export default function Home() {
       const r = await fetch("/api/vehicles", { cache: "no-store" });
       if (r.status === 401) { window.location.href = "/signin"; return; }
       const d = await r.json();
-      setFeed({ vehicles: d.vehicles || [], ghosts: d.ghosts || [], fetched: d.fetched, error: d.error || null, sources: d.sources || {} });
+      setFeed({ vehicles: d.vehicles || [], ghosts: d.ghosts || [], fetched: d.fetched, error: d.error || null, sources: d.sources || {}, schedule: d.schedule || null });
     } catch (e) {
       setFeed((f) => ({ ...f, error: String(e) }));
     }
@@ -257,6 +257,11 @@ export default function Home() {
         {stale && feed.fetched && (
           <div className="data-banner" role="status">
             {feed.error ? "Live bus data isn't coming through right now. Positions may be out of date." : "Live bus data is delayed. Positions may be out of date."}
+          </div>
+        )}
+        {feed.schedule?.stale && (
+          <div className="data-banner" role="status">
+            This app&apos;s copy of the MBTA schedule ({feed.schedule.season}) ended {`${feed.schedule.ends.slice(4, 6)}/${feed.schedule.ends.slice(6, 8)}`}. Redeploy to load the new one; until then each day uses the same weekday from the last week it covers.
           </div>
         )}
         {view === "ladders" && (

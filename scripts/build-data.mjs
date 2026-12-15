@@ -37,11 +37,13 @@ function* rows(text) {
   }
 }
 
+let gtfsModified = ""; // the feed's Last-Modified, so the daily check can tell when MBTA publishes a new one
 async function loadZip() {
   if (process.env.USE_GTFS_CACHE && fs.existsSync(CACHE)) return fs.readFileSync(CACHE);
   console.log(`[data] downloading ${GTFS_URL}`);
   const res = await fetch(GTFS_URL);
   if (!res.ok) throw new Error(`GTFS download failed: ${res.status}`);
+  gtfsModified = res.headers.get("last-modified") || "";
   const buf = Buffer.from(await res.arrayBuffer());
   fs.mkdirSync(path.dirname(CACHE), { recursive: true });
   fs.writeFileSync(CACHE, buf);
@@ -255,6 +257,7 @@ async function main() {
     built: feedVersion,
     rating,
     feedVersion: feedInfo.feed_version || "",
+    gtfsModified,
     cps: cpIds,
     cpNames: cpIds.map((c) => cpNames.get(c) || c),
     strs: strIds,
